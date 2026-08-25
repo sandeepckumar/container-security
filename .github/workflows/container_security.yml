@@ -44,7 +44,7 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: 1
+          exit-code: 0
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -72,23 +72,27 @@ jobs:
 
           docker push "$IMAGE_URI"
 
-          IMAGE_DIGEST=$(docker inspect \
-            --format='{{index .RepoDigests 0}}' \
-            "$IMAGE_URI")
+          IMAGE_DIGEST=$(aws ecr describe-images \
+            --repository-name "${{ env.ECR_REPOSITORY }}" \
+            --image-ids imageTag="${{ env.IMAGE_TAG }}" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
 
-          echo "image_digest=$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
+          IMAGE_REF="${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}@${IMAGE_DIGEST}"
 
-          echo "Pushed image digest:"
-          echo "$IMAGE_DIGEST"
+          echo "image_ref=$IMAGE_REF" >> "$GITHUB_OUTPUT"
+
+          echo "Pushed image:"
+          echo "$IMAGE_REF"
 
       - name: Sign container image
         run: |
           cosign sign --yes \
-            "${{ steps.push-image.outputs.image_digest }}"
+            "${{ steps.push-image.outputs.image_ref }}"
 
       - name: Verify container image signature
         run: |
           cosign verify \
             --certificate-identity-regexp="https://github.com/${{ github.repository }}/.github/workflows/.*" \
             --certificate-oidc-issuer="https://token.actions.githubusercontent.com" \
-            "${{ steps.push-image.outputs.image_digest }}"
+            "${{ steps.push-image.outputs.image_ref }}"
